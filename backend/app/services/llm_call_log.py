@@ -618,7 +618,7 @@ def _fetch_sqlite_by_rfp(rfp_ids: list[str]) -> list[dict[str, Any]]:
         placeholders = ",".join("?" for _ in ids)
         cur = conn.execute(
             f"""
-            SELECT run_id, node_name, model, cost_usd, input_tokens, output_tokens, created_at
+            SELECT run_id, rfp_id, node_name, model, cost_usd, input_tokens, output_tokens, created_at
             FROM llm_call_log
             WHERE rfp_id IN ({placeholders})
             ORDER BY created_at ASC
@@ -638,7 +638,9 @@ def _fetch_supabase_by_rfp(rfp_ids: list[str]) -> list[dict[str, Any]]:
     while True:
         result = (
             client.table("llm_call_log")
-            .select("run_id,node_name,model,cost_usd,input_tokens,output_tokens,created_at")
+            .select(
+                "run_id,rfp_id,node_name,model,cost_usd,input_tokens,output_tokens,created_at"
+            )
             .in_("rfp_id", rfp_ids)
             .order("created_at")
             .range(offset, offset + page - 1)
@@ -652,6 +654,53 @@ def _fetch_supabase_by_rfp(rfp_ids: list[str]) -> list[dict[str, Any]]:
             break
         offset += page
     return rows
+
+
+_PROPOSAL_GENERATION_NODE_PREFIXES = (
+    "draft_sections",
+    "phase-3",
+    "phase_3",
+    "opportunity_extract",
+    "generate_sidebar",
+    "writing_briefs",
+)
+
+
+def _is_proposal_generation_node(node_name: str) -> bool:
+    name = (node_name or "").strip().casefold()
+    if not name:
+        return False
+    return any(name.startswith(prefix) for prefix in _PROPOSAL_GENERATION_NODE_PREFIXES)
+
+
+def first_proposal_generation_times(rfp_ids: list[str]) -> dict[str, str]:
+    """Earliest proposal-draft LLM stamp per RFP (not Go/No-Go, not later edits)."""
+    ids = [str(rid).strip() for rid in rfp_ids if str(rid).strip()]
+    if not ids:
+        return {}
+    try:
+        rows = (
+            _fetch_supabase_by_rfp(ids)
+            if _use_supabase()
+            else _fetch_sqlite_by_rfp(ids)
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "first_proposal_generation_times failed: %s", str(exc)[:200]
+        )
+        return {}
+
+    out: dict[str, str] = {}
+    for row in rows:
+        rid = str(row.get("rfp_id") or "").strip()
+        if not rid or rid in out:
+            continue
+        if not _is_proposal_generation_node(str(row.get("node_name") or "")):
+            continue
+        created = str(row.get("created_at") or "").strip()
+        if created:
+            out[rid] = created
+    return out
 
 
 def _rfp_id_aliases(rfp_id: str) -> list[str]:

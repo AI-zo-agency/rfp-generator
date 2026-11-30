@@ -4,7 +4,7 @@ import logging
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, TypeVar
 
 import httpx
@@ -325,8 +325,22 @@ def save_proposal_draft(draft: ProposalDraft) -> None:
         capture.finish(draft)
 
 
+def _ensure_generated_at(draft: ProposalDraft) -> None:
+    """Keep first-create time; stamp it once when content first appears."""
+    if (draft.generated_at or "").strip():
+        return
+    existing = get_proposal_draft(draft.rfp_id)
+    if existing and (existing.generated_at or "").strip():
+        draft.generated_at = existing.generated_at
+        return
+    filled = sum(1 for s in (draft.sections or []) if (s.content or "").strip())
+    if filled > 0:
+        draft.generated_at = datetime.now(timezone.utc).isoformat()
+
+
 def _persist_proposal_draft(draft: ProposalDraft) -> None:
     try:
+        _ensure_generated_at(draft)
         if _use_supabase():
             _with_supabase_retry(
                 "save_proposal_draft",
@@ -446,47 +460,95 @@ def list_proposal_draft_summaries() -> list[dict]:
     return out
 
 
+def _parse_iso_utc(raw: str) -> datetime | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
+
+
+def _mon_sun_week_window(
+    now: datetime | None = None,
+) -> tuple[datetime, datetime]:
+    """
+    Monday–Sunday week window covering last week and this week so far.
+
+    Start = previous Monday 00:00 UTC
+    End   = next Monday 00:00 UTC (exclusive)
+    """
+    now_utc = now or datetime.now(timezone.utc)
+    this_monday = (now_utc - timedelta(days=now_utc.weekday())).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    prev_monday = this_monday - timedelta(days=7)
+    next_monday = this_monday + timedelta(days=7)
+    return prev_monday, next_monday
+
+
 def list_proposals_generated_last_week(
-    summaries: list[dict] | None = None, *, days: int = 7
+    summaries: list[dict] | None = None, *, days: int | None = None
 ) -> list[dict]:
-    """Drafts Ralph first generated within the last ``days`` (rolling), newest first."""
-    from datetime import datetime, timedelta, timezone
+    """Drafts Ralph first generated in the Mon–Sun week window, newest first.
+
+    Created time = payload ``generatedAt`` when present; otherwise the earliest
+    proposal-draft LLM stamp (not Go/No-Go, not later edit ``updated_at``).
+    """
+    from app.services.llm_call_log import first_proposal_generation_times
 
     rows = summaries if summaries is not None else list_proposal_draft_summaries()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    if days is not None:
+        # Legacy rolling window (tests / callers); prefer Mon–Sun when omitted.
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        window_start, window_end = cutoff, datetime.now(timezone.utc) + timedelta(days=1)
+    else:
+        window_start, window_end = _mon_sun_week_window()
+
+    missing_ids = [
+        str(row.get("rfp_id") or "")
+        for row in rows
+        if int(row.get("filled_count") or 0) > 0
+        and not str(row.get("generated_at") or "").strip()
+        and str(row.get("rfp_id") or "").strip()
+    ]
+    llm_created = (
+        first_proposal_generation_times(missing_ids) if missing_ids else {}
+    )
+
     matched: list[tuple[float, dict]] = []
     for row in rows:
         if int(row.get("filled_count") or 0) <= 0:
             continue
-        raw = str(
-            row.get("generated_at") or row.get("updated_at") or ""
-        ).strip()
-        if not raw:
+        rid = str(row.get("rfp_id") or "").strip()
+        # Never use updated_at (modified/view) — created time only.
+        raw = str(row.get("generated_at") or "").strip() or llm_created.get(rid, "")
+        stamp = _parse_iso_utc(raw)
+        if stamp is None:
             continue
-        try:
-            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if stamp.tzinfo is None:
-                stamp = stamp.replace(tzinfo=timezone.utc)
-        except ValueError:
+        if stamp < window_start or stamp >= window_end:
             continue
-        if stamp >= cutoff:
-            matched.append(
-                (
-                    stamp.timestamp(),
-                    {
-                        **row,
-                        "generated_at": raw,
-                    },
-                )
+        matched.append(
+            (
+                stamp.timestamp(),
+                {
+                    **row,
+                    "generated_at": raw,
+                },
             )
+        )
     matched.sort(key=lambda item: item[0], reverse=True)
     return [item[1] for item in matched]
 
 
 def count_proposals_generated_last_week(
-    summaries: list[dict] | None = None, *, days: int = 7
+    summaries: list[dict] | None = None, *, days: int | None = None
 ) -> int:
-    """Count drafts Ralph first generated within the last ``days`` (rolling)."""
+    """Count drafts Ralph first generated in the Mon–Sun week window."""
     return len(list_proposals_generated_last_week(summaries, days=days))
 
 

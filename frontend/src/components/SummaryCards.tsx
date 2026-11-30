@@ -89,7 +89,7 @@ export function SummaryCards({
       id: "created",
       label: "Proposals created",
       value: createdCount,
-      sub: "Last 7 days · Ralph generated · click to view",
+      sub: "Mon–Sun week · Ralph created · click to view",
       clickable: true,
       icon: (
         <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
@@ -124,7 +124,7 @@ export function SummaryCards({
                     Proposals created
                   </h2>
                   <p className="mt-1 text-sm text-zo-text-secondary">
-                    Last 7 days · {createdCount} Ralph generated
+                    Mon–Sun week · {createdCount} Ralph created
                   </p>
                 </div>
                 <button
@@ -158,7 +158,7 @@ export function SummaryCards({
                             {item.generatedAt ? (
                               <>
                                 <span className="mx-1.5 text-zo-border">·</span>
-                                {formatDateTime(item.generatedAt)}
+                                Created {formatDateTime(item.generatedAt)}
                               </>
                             ) : null}
                             <span className="mx-1.5 text-zo-border">·</span>
