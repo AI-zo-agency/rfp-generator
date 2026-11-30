@@ -40,6 +40,11 @@ type FilterTab =
   | "overdue"
   | "score_gt_3";
 
+/** Header chips above workflow tabs — not part of OutlineTabs. */
+type DueSoonMode = "off" | "all" | "has_proposal" | "no_proposal";
+
+const DUE_SOON_DAYS = 14;
+
 const filterTabs: { id: FilterTab; label: string }[] = [
   { id: "all", label: "All" },
   { id: "go", label: "Go RFPs" },
@@ -49,6 +54,12 @@ const filterTabs: { id: FilterTab; label: string }[] = [
   { id: "awaiting_packet", label: "Awaiting packet" },
   { id: "overdue", label: "Overdue" },
   { id: "score_gt_3", label: "Score > 3" },
+];
+
+const dueSoonChips: { id: Exclude<DueSoonMode, "off">; label: string }[] = [
+  { id: "all", label: "Due Soon" },
+  { id: "has_proposal", label: "Has Proposal" },
+  { id: "no_proposal", label: "No Proposal" },
 ];
 
 const rowVariants = {
@@ -68,9 +79,30 @@ function rfpGoScore(rfp: RfpRecord): number | null {
   );
 }
 
+function calendarDaysUntil(dateStr: string): number {
+  return Math.ceil(
+    (new Date(dateStr).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+  );
+}
+
 function isOverdueRfp(rfp: RfpRecord): boolean {
   if (!rfp.dueDate) return false;
   return daysUntil(rfp.dueDate).label === "Overdue";
+}
+
+/** Due today through DUE_SOON_DAYS ahead — excludes overdue and undated. */
+function isDueSoonRfp(rfp: RfpRecord): boolean {
+  if (!rfp.dueDate) return false;
+  const days = calendarDaysUntil(rfp.dueDate);
+  return days >= 0 && days <= DUE_SOON_DAYS;
+}
+
+function sortBySoonestDue(rfps: RfpRecord[]): RfpRecord[] {
+  return [...rfps].sort((a, b) => {
+    const da = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
+    const db = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
+    return da - db;
+  });
 }
 
 function hasScoreGreaterThan3(rfp: RfpRecord): boolean {
@@ -97,6 +129,21 @@ function filterRfps(rfps: RfpRecord[], tab: FilterTab): RfpRecord[] {
     default:
       return rfps;
   }
+}
+
+function applyDueSoonFilter(
+  rfps: RfpRecord[],
+  mode: DueSoonMode
+): RfpRecord[] {
+  if (mode === "off") return rfps;
+  const dueSoon = rfps.filter(isDueSoonRfp);
+  if (mode === "has_proposal") {
+    return sortBySoonestDue(dueSoon.filter(hasGeneratedProposal));
+  }
+  if (mode === "no_proposal") {
+    return sortBySoonestDue(dueSoon.filter((r) => !hasGeneratedProposal(r)));
+  }
+  return sortBySoonestDue(dueSoon);
 }
 
 /** Single status chip for Fit-blocked / unscored rows — keep score column free of the same phrase. */
@@ -235,6 +282,7 @@ function matchesSearch(rfp: RfpRecord, query: string): boolean {
 export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
   const router = useRouter();
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [dueSoonMode, setDueSoonMode] = useState<DueSoonMode>("off");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -246,8 +294,9 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
 
   const filtered = useMemo(() => {
     const byTab = filterRfps(rfps, activeFilter);
-    return byTab.filter((r) => matchesSearch(r, searchQuery));
-  }, [rfps, activeFilter, searchQuery]);
+    const byDueSoon = applyDueSoonFilter(byTab, dueSoonMode);
+    return byDueSoon.filter((r) => matchesSearch(r, searchQuery));
+  }, [rfps, activeFilter, dueSoonMode, searchQuery]);
 
   const overdueRfps = useMemo(() => rfps.filter(isOverdueRfp), [rfps]);
   const overdueWithProposal = useMemo(
@@ -259,10 +308,26 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
     [overdueRfps]
   );
 
+  const dueSoonBase = useMemo(
+    () =>
+      rfps
+        .filter(isDueSoonRfp)
+        .filter((r) => matchesSearch(r, searchQuery)),
+    [rfps, searchQuery]
+  );
+  const dueSoonCounts = useMemo(
+    () => ({
+      all: dueSoonBase.length,
+      has_proposal: dueSoonBase.filter(hasGeneratedProposal).length,
+      no_proposal: dueSoonBase.filter((r) => !hasGeneratedProposal(r)).length,
+    }),
+    [dueSoonBase]
+  );
+
   const tabsWithCounts = filterTabs.map((tab) => ({
     ...tab,
-    count: filterRfps(rfps, tab.id).filter((r) =>
-      matchesSearch(r, searchQuery)
+    count: applyDueSoonFilter(filterRfps(rfps, tab.id), dueSoonMode).filter(
+      (r) => matchesSearch(r, searchQuery)
     ).length,
   }));
 
@@ -313,6 +378,13 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
 
   function changeFilter(id: FilterTab) {
     setActiveFilter(id);
+    setSelectedIds(new Set());
+    setBulkError(null);
+    setBulkMode("selection");
+  }
+
+  function changeDueSoonMode(mode: Exclude<DueSoonMode, "off">) {
+    setDueSoonMode((prev) => (prev === mode ? "off" : mode));
     setSelectedIds(new Set());
     setBulkError(null);
     setBulkMode("selection");
@@ -509,33 +581,86 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
           ) : null}
         </div>
 
-        <div className="relative w-full sm:max-w-md">
-          <svg
-            className="pointer-events-none absolute left-3 top-1/2 z-[1] h-4 w-4 -translate-y-1/2 text-zo-text-muted"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-            aria-hidden
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+          <div className="relative w-full sm:max-w-md">
+            <svg
+              className="pointer-events-none absolute left-3 top-1/2 z-[1] h-4 w-4 -translate-y-1/2 text-zo-text-muted"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+              aria-hidden
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+              />
+            </svg>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSelectedIds(new Set());
+                setBulkError(null);
+              }}
+              placeholder="Search RFPs by title, client, location…"
+              className="zo-input w-full rounded-xl py-2.5 pl-10 pr-3 text-sm outline-none transition-smooth focus:border-zo-orange focus:ring-2 focus:ring-zo-orange/10 [&::-webkit-search-cancel-button]:hidden"
+              aria-label="Search RFPs"
             />
-          </svg>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setSelectedIds(new Set());
-              setBulkError(null);
-            }}
-            placeholder="Search RFPs by title, client, location…"
-            className="zo-input w-full rounded-xl py-2.5 pl-10 pr-3 text-sm outline-none transition-smooth focus:border-zo-orange focus:ring-2 focus:ring-zo-orange/10 [&::-webkit-search-cancel-button]:hidden"
-            aria-label="Search RFPs"
-          />
+          </div>
+
+          {showFilters ? (
+            <div className="flex flex-col gap-1.5">
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label={`Due within ${DUE_SOON_DAYS} days`}
+              >
+                <span className="text-sm font-semibold text-zo-text-secondary">
+                  Due within {DUE_SOON_DAYS} days
+                </span>
+                {dueSoonChips.map((chip) => {
+                  const active = dueSoonMode === chip.id;
+                  const count = dueSoonCounts[chip.id];
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => changeDueSoonMode(chip.id)}
+                      aria-pressed={active}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition-smooth ${
+                        active
+                          ? "border-zo-orange bg-zo-orange text-white"
+                          : "border-zo-border bg-white text-zo-text-secondary hover:border-zo-orange/50 hover:text-zo-orange"
+                      }`}
+                    >
+                      {chip.label}
+                      <span
+                        className={`tabular-nums ${
+                          active ? "text-white/85" : "text-zo-text-muted"
+                        }`}
+                      >
+                        ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {dueSoonMode !== "off" ? (
+                <p className="text-xs text-zo-text-muted">
+                  {dueSoonMode === "has_proposal"
+                    ? `Due within ${DUE_SOON_DAYS} days · proposal already generated · soonest first`
+                    : dueSoonMode === "no_proposal"
+                      ? `Due within ${DUE_SOON_DAYS} days · no proposal yet · soonest first`
+                      : `Due within ${DUE_SOON_DAYS} days · soonest first`}
+                  {" · "}
+                  click again to clear
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
 
