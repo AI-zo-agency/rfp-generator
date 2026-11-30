@@ -6,6 +6,7 @@ import type {
   ActivityItem,
   CurrentProposalItem,
   DashboardStats,
+  GeneratedLastWeekItem,
   RfpRecord,
 } from "@/types/rfp";
 
@@ -16,6 +17,7 @@ interface DashboardResponse {
   recentActivity?: ActivityItem[];
   currentProposals?: CurrentProposalItem[];
   latestProposal?: CurrentProposalItem | null;
+  generatedLastWeek?: GeneratedLastWeekItem[];
 }
 
 /**
@@ -76,6 +78,7 @@ export const getDashboardData = cache(async (): Promise<{
   recentActivity: ActivityItem[];
   currentProposals: CurrentProposalItem[];
   latestProposal: CurrentProposalItem | null;
+  generatedLastWeek: GeneratedLastWeekItem[];
 }> => {
   const { data, error } = await backendJson<DashboardResponse>("/rfps/dashboard");
   if (data) {
@@ -87,6 +90,7 @@ export const getDashboardData = cache(async (): Promise<{
       recentActivity: data.recentActivity ?? [],
       currentProposals,
       latestProposal: data.latestProposal ?? currentProposals[0] ?? null,
+      generatedLastWeek: data.generatedLastWeek ?? [],
     };
   }
 
@@ -103,6 +107,7 @@ export const getDashboardData = cache(async (): Promise<{
       recentActivity: mockActivity,
       currentProposals,
       latestProposal: currentProposals[0] ?? null,
+      generatedLastWeek: [],
     };
   }
 
@@ -117,5 +122,6 @@ export const getDashboardData = cache(async (): Promise<{
     recentActivity: [],
     currentProposals: [],
     latestProposal: null,
+    generatedLastWeek: [],
   };
 });

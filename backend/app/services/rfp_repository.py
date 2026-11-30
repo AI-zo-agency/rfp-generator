@@ -679,6 +679,7 @@ def compute_stats(all_rfps: list[RfpRecord]) -> DashboardStats:
         winRate=round((wins / closed) * 100) if closed else 0,
         pipelineValue=pipeline_value,
         avgFitScore=round(sum(fit_scores) / len(fit_scores)) if fit_scores else 0,
+        proposalsGeneratedLastWeek=0,
     )
 
 

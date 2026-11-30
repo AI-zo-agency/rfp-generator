@@ -28,7 +28,12 @@ import { DeleteRfpButton } from "./DeleteRfpButton";
 import { GoNoGoBadge } from "./StatusBadge";
 import { GoSign } from "./GoSign";
 import { OutlineTabs } from "./ui/OutlineTabs";
-import { IconTrash } from "./ui/icons";
+import {
+  IconCalendar,
+  IconCheck,
+  IconClock,
+  IconTrash,
+} from "./ui/icons";
 
 type FilterTab =
   | "all"
@@ -56,10 +61,14 @@ const filterTabs: { id: FilterTab; label: string }[] = [
   { id: "score_gt_3", label: "Score > 3" },
 ];
 
-const dueSoonChips: { id: Exclude<DueSoonMode, "off">; label: string }[] = [
-  { id: "all", label: "Due Soon" },
-  { id: "has_proposal", label: "Has Proposal" },
-  { id: "no_proposal", label: "No Proposal" },
+const dueSoonChips: {
+  id: Exclude<DueSoonMode, "off">;
+  label: string;
+  icon: "none" | "check" | "clock";
+}[] = [
+  { id: "all", label: "All due", icon: "none" },
+  { id: "has_proposal", label: "Created", icon: "check" },
+  { id: "no_proposal", label: "Pending", icon: "clock" },
 ];
 
 const rowVariants = {
@@ -581,8 +590,8 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-          <div className="relative w-full sm:max-w-md">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-stretch xl:gap-3">
+          <div className="relative w-full xl:max-w-sm xl:shrink-0">
             <svg
               className="pointer-events-none absolute left-3 top-1/2 z-[1] h-4 w-4 -translate-y-1/2 text-zo-text-muted"
               fill="none"
@@ -606,21 +615,79 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
                 setBulkError(null);
               }}
               placeholder="Search RFPs by title, client, location…"
-              className="zo-input w-full rounded-xl py-2.5 pl-10 pr-3 text-sm outline-none transition-smooth focus:border-zo-orange focus:ring-2 focus:ring-zo-orange/10 [&::-webkit-search-cancel-button]:hidden"
+              className="zo-input h-full min-h-11 w-full rounded-xl py-2.5 pl-10 pr-3 text-sm outline-none transition-smooth focus:border-zo-orange focus:ring-2 focus:ring-zo-orange/10 [&::-webkit-search-cancel-button]:hidden"
               aria-label="Search RFPs"
             />
           </div>
 
           {showFilters ? (
-            <div className="flex flex-col gap-1.5">
-              <div
-                className="flex flex-wrap items-center gap-2"
-                role="group"
-                aria-label={`Due within ${DUE_SOON_DAYS} days`}
-              >
-                <span className="text-sm font-semibold text-zo-text-secondary">
-                  Due within {DUE_SOON_DAYS} days
+            <div className="flex min-w-0 flex-1 flex-col gap-2 rounded-2xl border border-zo-orange/25 bg-white px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:gap-3">
+              <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zo-orange/10">
+                  <IconCalendar
+                    className="h-4 w-4 text-zo-orange"
+                    aria-hidden
+                  />
                 </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold leading-tight text-foreground">
+                    Upcoming Deadlines
+                  </p>
+                  <p className="text-[11px] leading-tight text-zo-text-muted">
+                    Due in next {DUE_SOON_DAYS} days
+                  </p>
+                </div>
+              </div>
+
+              <div
+                className="hidden h-8 w-px shrink-0 bg-zo-border sm:block"
+                aria-hidden
+              />
+
+              <div className="min-w-[9rem] shrink-0 sm:w-36">
+                <p className="text-xs font-bold leading-tight text-foreground">
+                  <span className="tabular-nums">
+                    {dueSoonCounts.has_proposal}
+                  </span>
+                  {" of "}
+                  <span className="tabular-nums">{dueSoonCounts.all}</span>
+                  {" created"}
+                </p>
+                <div
+                  className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#e8ebe9]"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={dueSoonCounts.all}
+                  aria-valuenow={dueSoonCounts.has_proposal}
+                  aria-label="Proposals created for upcoming deadlines"
+                >
+                  <div
+                    className="h-full rounded-full bg-zo-orange transition-[width] duration-300 ease-out"
+                    style={{
+                      width:
+                        dueSoonCounts.all === 0
+                          ? "0%"
+                          : `${Math.min(
+                              100,
+                              (dueSoonCounts.has_proposal /
+                                dueSoonCounts.all) *
+                                100
+                            )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div
+                className="hidden h-8 w-px shrink-0 bg-zo-border sm:block"
+                aria-hidden
+              />
+
+              <div
+                className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto"
+                role="group"
+                aria-label={`Filter by due within ${DUE_SOON_DAYS} days`}
+              >
                 {dueSoonChips.map((chip) => {
                   const active = dueSoonMode === chip.id;
                   const count = dueSoonCounts[chip.id];
@@ -630,35 +697,43 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
                       type="button"
                       onClick={() => changeDueSoonMode(chip.id)}
                       aria-pressed={active}
-                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition-smooth ${
+                      title={`Filter: ${chip.label} · click again to clear`}
+                      className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-smooth sm:text-sm ${
                         active
-                          ? "border-zo-orange bg-zo-orange text-white"
-                          : "border-zo-border bg-white text-zo-text-secondary hover:border-zo-orange/50 hover:text-zo-orange"
+                          ? "border-zo-orange bg-zo-orange text-white shadow-sm"
+                          : "border-zo-border bg-white text-foreground hover:border-zo-orange/40"
                       }`}
                     >
-                      {chip.label}
+                      {chip.icon === "check" ? (
+                        <IconCheck
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? "text-white" : "text-foreground"
+                          }`}
+                          aria-hidden
+                        />
+                      ) : null}
+                      {chip.icon === "clock" ? (
+                        <IconClock
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? "text-white" : "text-foreground"
+                          }`}
+                          aria-hidden
+                        />
+                      ) : null}
+                      <span>{chip.label}</span>
                       <span
-                        className={`tabular-nums ${
-                          active ? "text-white/85" : "text-zo-text-muted"
+                        className={`inline-flex min-w-[1.25rem] items-center justify-center rounded-md px-1 py-0.5 text-[11px] font-bold tabular-nums ${
+                          active
+                            ? "bg-white text-zo-orange"
+                            : "bg-[#f1f3f2] text-zo-text-secondary"
                         }`}
                       >
-                        ({count})
+                        {count}
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {dueSoonMode !== "off" ? (
-                <p className="text-xs text-zo-text-muted">
-                  {dueSoonMode === "has_proposal"
-                    ? `Due within ${DUE_SOON_DAYS} days · proposal already generated · soonest first`
-                    : dueSoonMode === "no_proposal"
-                      ? `Due within ${DUE_SOON_DAYS} days · no proposal yet · soonest first`
-                      : `Due within ${DUE_SOON_DAYS} days · soonest first`}
-                  {" · "}
-                  click again to clear
-                </p>
-              ) : null}
             </div>
           ) : null}
         </div>

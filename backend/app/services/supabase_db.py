@@ -638,6 +638,11 @@ def list_proposal_draft_summaries() -> list[dict[str, Any]]:
             if isinstance(s, dict) and str(s.get("content") or "").strip()
         )
         updated = row.get("updated_at") or payload.get("updatedAt") or payload.get("updated_at") or ""
+        generated = (
+            payload.get("generatedAt")
+            or payload.get("generated_at")
+            or ""
+        )
         rfp_id = row.get("rfp_id")
         if not rfp_id:
             continue
@@ -645,6 +650,7 @@ def list_proposal_draft_summaries() -> list[dict[str, Any]]:
             {
                 "rfp_id": str(rfp_id),
                 "updated_at": str(updated or ""),
+                "generated_at": str(generated or ""),
                 "filled_count": filled,
                 "section_count": len(sections),
             }

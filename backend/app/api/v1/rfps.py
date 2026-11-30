@@ -8,12 +8,16 @@ from app.models.rfp import (
     ActivityItem,
     CurrentProposalItem,
     DashboardResponse,
+    GeneratedLastWeekItem,
     ManualRfpCreate,
     RfpRecord,
 )
 from app.services import supabase_db as sb
 from app.services.go_no_go_service import GoNoGoError, analyze_rfp
-from app.services.proposal_repository import list_proposal_draft_summaries
+from app.services.proposal_repository import (
+    list_proposal_draft_summaries,
+    list_proposals_generated_last_week,
+)
 from app.services.rfp_repository import (
     TERMINAL_STATUSES,
     clear_go_no_go_analysis,
@@ -67,14 +71,16 @@ def _rfp_lookup(all_rfps: list[RfpRecord]) -> dict[str, RfpRecord]:
 
 def _build_current_proposals(
     all_rfps: list[RfpRecord],
+    summaries: list[dict] | None = None,
 ) -> tuple[list[CurrentProposalItem], CurrentProposalItem | None]:
     by_key = _rfp_lookup(all_rfps)
     items: list[CurrentProposalItem] = []
-    try:
-        summaries = list_proposal_draft_summaries()
-    except Exception as exc:
-        logger.warning("list_proposal_draft_summaries failed: %s", exc)
-        summaries = []
+    if summaries is None:
+        try:
+            summaries = list_proposal_draft_summaries()
+        except Exception as exc:
+            logger.warning("list_proposal_draft_summaries failed: %s", exc)
+            summaries = []
 
     for summary in summaries:
         rfp = by_key.get(str(summary.get("rfp_id") or ""))
@@ -199,15 +205,42 @@ def _build_recent_activity(
 def get_dashboard() -> DashboardResponse:
     all_rfps = list_rfps()
     active = [r for r in all_rfps if r.status not in TERMINAL_STATUSES]
-    current_proposals, latest_proposal = _build_current_proposals(all_rfps)
+    try:
+        draft_summaries = list_proposal_draft_summaries()
+    except Exception as exc:
+        logger.warning("list_proposal_draft_summaries failed: %s", exc)
+        draft_summaries = []
+    current_proposals, latest_proposal = _build_current_proposals(
+        all_rfps, draft_summaries
+    )
     recent_activity = _build_recent_activity(all_rfps, current_proposals)
+    by_key = _rfp_lookup(all_rfps)
+    generated_rows = list_proposals_generated_last_week(draft_summaries)
+    generated_last_week: list[GeneratedLastWeekItem] = []
+    for summary in generated_rows:
+        rfp = by_key.get(str(summary.get("rfp_id") or ""))
+        if not rfp:
+            continue
+        generated_last_week.append(
+            GeneratedLastWeekItem(
+                rfpId=rfp.id,
+                rfpTitle=rfp.title,
+                client=rfp.client,
+                generatedAt=str(summary.get("generated_at") or ""),
+                filledCount=int(summary.get("filled_count") or 0),
+                sectionCount=int(summary.get("section_count") or 0),
+            )
+        )
+    stats = compute_stats(all_rfps)
+    stats.proposals_generated_last_week = len(generated_last_week)
     return DashboardResponse(
         rfps=active,
         allRfps=all_rfps,
-        stats=compute_stats(all_rfps),
+        stats=stats,
         recentActivity=recent_activity,
         currentProposals=current_proposals,
         latestProposal=latest_proposal,
+        generatedLastWeek=generated_last_week,
     )
 
 

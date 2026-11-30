@@ -1,6 +1,10 @@
 "use client";
 
-import type { DashboardStats } from "@/types/rfp";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { formatDateTime } from "@/lib/format";
+import type { DashboardStats, GeneratedLastWeekItem } from "@/types/rfp";
 import { FadeInItem, FadeInStagger } from "./ui/FadeIn";
 
 interface SummaryCardsProps {
@@ -8,6 +12,7 @@ interface SummaryCardsProps {
   totalRfps: number;
   publicSector: number;
   subconsultant: number;
+  generatedLastWeek?: GeneratedLastWeekItem[];
 }
 
 function CardIcon({ children }: { children: React.ReactNode }) {
@@ -23,9 +28,34 @@ export function SummaryCards({
   totalRfps,
   publicSector,
   subconsultant,
+  generatedLastWeek = [],
 }: SummaryCardsProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setModalOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [modalOpen]);
+
+  const createdCount = stats.proposalsGeneratedLastWeek ?? generatedLastWeek.length;
+
   const cards = [
     {
+      id: "total",
       label: "Total RFPs",
       value: totalRfps,
       icon: (
@@ -35,6 +65,7 @@ export function SummaryCards({
       ),
     },
     {
+      id: "public",
       label: "Public Sector",
       value: publicSector,
       icon: (
@@ -44,6 +75,7 @@ export function SummaryCards({
       ),
     },
     {
+      id: "pipeline",
       label: "Active Pipeline",
       value: stats.activeRfps,
       sub: `${subconsultant} subconsultant · ${stats.pendingGoNoGo} pending`,
@@ -53,28 +85,142 @@ export function SummaryCards({
         </svg>
       ),
     },
+    {
+      id: "created",
+      label: "Proposals created",
+      value: createdCount,
+      sub: "Last 7 days · Ralph generated · click to view",
+      clickable: true,
+      icon: (
+        <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+        </svg>
+      ),
+    },
   ];
 
-  return (
-    <FadeInStagger className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-      {cards.map((card) => (
-        <FadeInItem key={card.label}>
-          <div className="zo-card flex h-full items-center gap-4 p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg sm:gap-5 sm:p-6 md:p-7">
-            <CardIcon>{card.icon}</CardIcon>
-            <div className="min-w-0">
-              <p className="font-heading text-3xl font-normal tracking-tight text-foreground md:text-4xl">
-                {card.value}
-              </p>
-              <p className="mt-1 text-sm font-medium text-zo-text-secondary">
-                {card.label}
-              </p>
-              {"sub" in card && card.sub ? (
-                <p className="mt-0.5 text-xs text-zo-text-muted">{card.sub}</p>
-              ) : null}
+  const modal =
+    mounted && modalOpen
+      ? createPortal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="generated-last-week-title"
+          >
+            <button
+              type="button"
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              aria-label="Close dialog"
+              onClick={() => setModalOpen(false)}
+            />
+            <div className="zo-card relative z-10 flex max-h-[min(36rem,85vh)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-zo-border bg-[var(--zo-card-bg)] text-foreground shadow-2xl">
+              <div className="flex shrink-0 items-start justify-between gap-4 border-b border-zo-border px-6 py-5">
+                <div>
+                  <h2
+                    id="generated-last-week-title"
+                    className="font-heading text-xl font-semibold text-foreground"
+                  >
+                    Proposals created
+                  </h2>
+                  <p className="mt-1 text-sm text-zo-text-secondary">
+                    Last 7 days · {createdCount} Ralph generated
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="shrink-0 rounded-lg border border-zo-border px-3 py-1.5 text-sm text-zo-text-muted transition-smooth hover:border-zo-orange hover:text-foreground"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                {generatedLastWeek.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-zo-text-muted">
+                    No proposals generated in the last 7 days yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-zo-border">
+                    {generatedLastWeek.map((item) => (
+                      <li key={item.rfpId} className="py-3 first:pt-0 last:pb-0">
+                        <Link
+                          href={`/rfps/${encodeURIComponent(item.rfpId)}`}
+                          className="group block rounded-xl px-2 py-2 transition-smooth hover:bg-[#f8f9f8]"
+                          onClick={() => setModalOpen(false)}
+                        >
+                          <p className="text-sm font-semibold text-foreground group-hover:text-zo-orange">
+                            {item.rfpTitle}
+                          </p>
+                          <p className="mt-1 text-xs text-zo-text-secondary">
+                            {item.client || "—"}
+                            {item.generatedAt ? (
+                              <>
+                                <span className="mx-1.5 text-zo-border">·</span>
+                                {formatDateTime(item.generatedAt)}
+                              </>
+                            ) : null}
+                            <span className="mx-1.5 text-zo-border">·</span>
+                            {item.filledCount}/{item.sectionCount} sections
+                          </p>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
-          </div>
-        </FadeInItem>
-      ))}
-    </FadeInStagger>
+          </div>,
+          document.body
+        )
+      : null;
+
+  return (
+    <>
+      <FadeInStagger className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
+        {cards.map((card) => {
+          const clickable = "clickable" in card && card.clickable;
+          const sharedClass =
+            "zo-card flex h-full w-full items-center gap-4 p-5 text-left transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg sm:gap-5 sm:p-6 md:p-7";
+
+          const body = (
+            <>
+              <CardIcon>{card.icon}</CardIcon>
+              <div className="min-w-0">
+                <p className="font-heading text-3xl font-normal tracking-tight text-foreground md:text-4xl">
+                  {card.value}
+                </p>
+                <p className="mt-1 text-sm font-medium text-zo-text-secondary">
+                  {card.label}
+                </p>
+                {"sub" in card && card.sub ? (
+                  <p className="mt-0.5 text-xs text-zo-text-muted">{card.sub}</p>
+                ) : null}
+              </div>
+            </>
+          );
+
+          return (
+            <FadeInItem key={card.id}>
+              {clickable ? (
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className={`${sharedClass} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zo-orange/40`}
+                  aria-haspopup="dialog"
+                  aria-expanded={modalOpen}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div className={sharedClass}>{body}</div>
+              )}
+            </FadeInItem>
+          );
+        })}
+      </FadeInStagger>
+      {modal}
+    </>
   );
 }

@@ -17,6 +17,7 @@ const EMPTY_STATS: DashboardStats = {
   winRate: 0,
   pipelineValue: 0,
   avgFitScore: 0,
+  proposalsGeneratedLastWeek: 0,
 };
 
 /**

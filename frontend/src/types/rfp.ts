@@ -184,6 +184,18 @@ export interface DashboardStats {
   winRate: number;
   pipelineValue: number;
   avgFitScore: number;
+  /** Rolling 7 days — drafts Ralph first generated. */
+  proposalsGeneratedLastWeek: number;
+}
+
+/** Proposal draft Ralph generated in the rolling last 7 days. */
+export interface GeneratedLastWeekItem {
+  rfpId: string;
+  rfpTitle: string;
+  client: string;
+  generatedAt: string;
+  filledCount: number;
+  sectionCount: number;
 }
 
 export interface TeamMember {

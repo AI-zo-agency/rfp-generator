@@ -429,15 +429,65 @@ def list_proposal_draft_summaries() -> list[dict]:
             for s in sections
             if isinstance(s, dict) and str(s.get("content") or "").strip()
         )
+        generated = (
+            payload.get("generatedAt")
+            or payload.get("generated_at")
+            or ""
+        )
         out.append(
             {
                 "rfp_id": str(row["rfp_id"]),
                 "updated_at": str(row["updated_at"] or ""),
+                "generated_at": str(generated or ""),
                 "filled_count": filled,
                 "section_count": len(sections),
             }
         )
     return out
+
+
+def list_proposals_generated_last_week(
+    summaries: list[dict] | None = None, *, days: int = 7
+) -> list[dict]:
+    """Drafts Ralph first generated within the last ``days`` (rolling), newest first."""
+    from datetime import datetime, timedelta, timezone
+
+    rows = summaries if summaries is not None else list_proposal_draft_summaries()
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    matched: list[tuple[float, dict]] = []
+    for row in rows:
+        if int(row.get("filled_count") or 0) <= 0:
+            continue
+        raw = str(
+            row.get("generated_at") or row.get("updated_at") or ""
+        ).strip()
+        if not raw:
+            continue
+        try:
+            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if stamp >= cutoff:
+            matched.append(
+                (
+                    stamp.timestamp(),
+                    {
+                        **row,
+                        "generated_at": raw,
+                    },
+                )
+            )
+    matched.sort(key=lambda item: item[0], reverse=True)
+    return [item[1] for item in matched]
+
+
+def count_proposals_generated_last_week(
+    summaries: list[dict] | None = None, *, days: int = 7
+) -> int:
+    """Count drafts Ralph first generated within the last ``days`` (rolling)."""
+    return len(list_proposals_generated_last_week(summaries, days=days))
 
 
 def delete_proposal_draft(rfp_id: str) -> None:

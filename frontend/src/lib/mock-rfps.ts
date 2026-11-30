@@ -298,5 +298,6 @@ export function computeStats(rfps: RfpRecord[]): DashboardStats {
             scored.reduce((s, r) => s + (r.fitScore ?? 0), 0) / scored.length
           )
         : 0,
+    proposalsGeneratedLastWeek: 0,
   };
 }

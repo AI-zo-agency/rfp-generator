@@ -100,6 +100,9 @@ class DashboardStats(BaseModel):
     win_rate: int = Field(alias="winRate")
     pipeline_value: int = Field(alias="pipelineValue")
     avg_fit_score: int = Field(alias="avgFitScore")
+    proposals_generated_last_week: int = Field(
+        default=0, alias="proposalsGeneratedLastWeek"
+    )
 
 
 class ActivityItem(BaseModel):
@@ -128,6 +131,19 @@ class CurrentProposalItem(BaseModel):
     last_activity_note: str = Field(default="", alias="lastActivityNote")
 
 
+class GeneratedLastWeekItem(BaseModel):
+    """Proposal draft Ralph generated in the rolling last 7 days."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    rfp_id: str = Field(alias="rfpId")
+    rfp_title: str = Field(alias="rfpTitle")
+    client: str = ""
+    generated_at: str = Field(alias="generatedAt")
+    filled_count: int = Field(alias="filledCount")
+    section_count: int = Field(alias="sectionCount")
+
+
 class DashboardResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
@@ -142,6 +158,9 @@ class DashboardResponse(BaseModel):
     )
     latest_proposal: CurrentProposalItem | None = Field(
         default=None, alias="latestProposal"
+    )
+    generated_last_week: list[GeneratedLastWeekItem] = Field(
+        default_factory=list, alias="generatedLastWeek"
     )
 
 

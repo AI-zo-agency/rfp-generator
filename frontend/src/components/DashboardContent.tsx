@@ -5,6 +5,7 @@ import type {
   ActivityItem,
   CurrentProposalItem,
   DashboardStats,
+  GeneratedLastWeekItem,
   RfpRecord,
 } from "@/types/rfp";
 import { ActivityFeed } from "./ActivityFeed";
@@ -23,6 +24,7 @@ interface DashboardContentProps {
   recentActivity?: ActivityItem[];
   currentProposals?: CurrentProposalItem[];
   latestProposal?: CurrentProposalItem | null;
+  generatedLastWeek?: GeneratedLastWeekItem[];
 }
 
 const sectionTabs = [
@@ -37,6 +39,7 @@ export function DashboardContent({
   recentActivity = [],
   currentProposals = [],
   latestProposal = null,
+  generatedLastWeek = [],
 }: DashboardContentProps) {
   const [activeTab, setActiveTab] = useState("recent");
 
@@ -71,6 +74,7 @@ export function DashboardContent({
         totalRfps={allRfps.length}
         publicSector={publicSector}
         subconsultant={subconsultant}
+        generatedLastWeek={generatedLastWeek}
       />
 
       <FadeIn delay={0.06}>

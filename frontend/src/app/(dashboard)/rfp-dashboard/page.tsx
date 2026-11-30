@@ -11,6 +11,7 @@ async function DashboardData() {
     recentActivity,
     currentProposals,
     latestProposal,
+    generatedLastWeek,
   } = await getDashboardData();
 
   return (
@@ -21,6 +22,7 @@ async function DashboardData() {
       recentActivity={recentActivity}
       currentProposals={currentProposals}
       latestProposal={latestProposal}
+      generatedLastWeek={generatedLastWeek}
     />
   );
 }
