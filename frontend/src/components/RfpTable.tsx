@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
@@ -12,6 +12,7 @@ import {
   formatDate,
 } from "@/lib/format";
 import { expoOutEase } from "@/lib/motion";
+import type { ProposalDraftSummary } from "@/lib/proposal-draft-progress";
 import { describeRfpIntake } from "@/lib/rfp-intake";
 import {
   formatGoNoGoBadgeLabel,
@@ -142,15 +143,17 @@ function filterRfps(rfps: RfpRecord[], tab: FilterTab): RfpRecord[] {
 
 function applyDueSoonFilter(
   rfps: RfpRecord[],
-  mode: DueSoonMode
+  mode: DueSoonMode,
+  hasProposal: (rfp: RfpRecord) => boolean
 ): RfpRecord[] {
   if (mode === "off") return rfps;
+  // Rolling window: due today through +DUE_SOON_DAYS from "today" (recomputes each load).
   const dueSoon = rfps.filter(isDueSoonRfp);
   if (mode === "has_proposal") {
-    return sortBySoonestDue(dueSoon.filter(hasGeneratedProposal));
+    return sortBySoonestDue(dueSoon.filter(hasProposal));
   }
   if (mode === "no_proposal") {
-    return sortBySoonestDue(dueSoon.filter((r) => !hasGeneratedProposal(r)));
+    return sortBySoonestDue(dueSoon.filter((r) => !hasProposal(r)));
   }
   return sortBySoonestDue(dueSoon);
 }
@@ -300,21 +303,70 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
   const [bulkMode, setBulkMode] = useState<"selection" | "overdue_no_proposal">(
     "selection"
   );
+  const [draftFilledByRfpId, setDraftFilledByRfpId] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadDrafts() {
+      try {
+        const res = await fetch("/api/rfps/proposal-draft-summaries", {
+          cache: "no-store",
+        });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as {
+          summaries?: ProposalDraftSummary[];
+        };
+        const next = new Set<string>();
+        for (const row of body.summaries ?? []) {
+          if (!row?.rfpId) continue;
+          if ((row.filledCount ?? 0) > 0) next.add(row.rfpId);
+        }
+        if (!cancelled) setDraftFilledByRfpId(next);
+      } catch {
+        // Keep stage/googleDoc heuristics if summaries are unavailable.
+      }
+    }
+    void loadDrafts();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const rfpHasCreatedProposal = useMemo(() => {
+    return (rfp: RfpRecord) => {
+      if (hasGeneratedProposal(rfp)) return true;
+      if (draftFilledByRfpId.has(rfp.id)) return true;
+      if (rfp.externalId && draftFilledByRfpId.has(rfp.externalId)) return true;
+      if (
+        rfp.externalId &&
+        draftFilledByRfpId.has(`rfp-jw-${rfp.externalId}`)
+      ) {
+        return true;
+      }
+      return false;
+    };
+  }, [draftFilledByRfpId]);
 
   const filtered = useMemo(() => {
     const byTab = filterRfps(rfps, activeFilter);
-    const byDueSoon = applyDueSoonFilter(byTab, dueSoonMode);
+    const byDueSoon = applyDueSoonFilter(
+      byTab,
+      dueSoonMode,
+      rfpHasCreatedProposal
+    );
     return byDueSoon.filter((r) => matchesSearch(r, searchQuery));
-  }, [rfps, activeFilter, dueSoonMode, searchQuery]);
+  }, [rfps, activeFilter, dueSoonMode, searchQuery, rfpHasCreatedProposal]);
 
   const overdueRfps = useMemo(() => rfps.filter(isOverdueRfp), [rfps]);
   const overdueWithProposal = useMemo(
-    () => overdueRfps.filter(hasGeneratedProposal),
-    [overdueRfps]
+    () => overdueRfps.filter(rfpHasCreatedProposal),
+    [overdueRfps, rfpHasCreatedProposal]
   );
   const overdueWithoutProposal = useMemo(
-    () => overdueRfps.filter((r) => !hasGeneratedProposal(r)),
-    [overdueRfps]
+    () => overdueRfps.filter((r) => !rfpHasCreatedProposal(r)),
+    [overdueRfps, rfpHasCreatedProposal]
   );
 
   const dueSoonBase = useMemo(
@@ -327,17 +379,19 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
   const dueSoonCounts = useMemo(
     () => ({
       all: dueSoonBase.length,
-      has_proposal: dueSoonBase.filter(hasGeneratedProposal).length,
-      no_proposal: dueSoonBase.filter((r) => !hasGeneratedProposal(r)).length,
+      has_proposal: dueSoonBase.filter(rfpHasCreatedProposal).length,
+      no_proposal: dueSoonBase.filter((r) => !rfpHasCreatedProposal(r)).length,
     }),
-    [dueSoonBase]
+    [dueSoonBase, rfpHasCreatedProposal]
   );
 
   const tabsWithCounts = filterTabs.map((tab) => ({
     ...tab,
-    count: applyDueSoonFilter(filterRfps(rfps, tab.id), dueSoonMode).filter(
-      (r) => matchesSearch(r, searchQuery)
-    ).length,
+    count: applyDueSoonFilter(
+      filterRfps(rfps, tab.id),
+      dueSoonMode,
+      rfpHasCreatedProposal
+    ).filter((r) => matchesSearch(r, searchQuery)).length,
   }));
 
   const allFilteredSelected =
@@ -634,7 +688,7 @@ export function RfpTable({ rfps, showFilters = true }: RfpTableProps) {
                     Upcoming Deadlines
                   </p>
                   <p className="text-[11px] leading-tight text-zo-text-muted">
-                    Due in next {DUE_SOON_DAYS} days
+                    Due within {DUE_SOON_DAYS} days of today
                   </p>
                 </div>
               </div>
